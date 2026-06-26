@@ -5,14 +5,22 @@ const propertyId = process.env.GA4_PROPERTY_ID!;
 function getClient() {
   const rawJson = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
   if (rawJson) {
-    let credentials: Record<string, string>;
+    let credentials: Record<string, any>;
     try {
       credentials = JSON.parse(rawJson);
-    } catch (e: any) {
-      throw new Error(
-        `Falha ao parsear GOOGLE_APPLICATION_CREDENTIALS_JSON: ${e.message}\n` +
-        `Dica: o valor deve ser JSON puro numa única linha sem quebras de linha extras.`
+    } catch {
+      // Repair literal newlines inside JSON string values (common when copy-pasting)
+      const repaired = rawJson.replace(/"(?:[^"\\]|\\.)*"/g, m =>
+        m.replace(/\r?\n/g, "\\n")
       );
+      try {
+        credentials = JSON.parse(repaired);
+      } catch (e2: any) {
+        throw new Error(
+          `GOOGLE_APPLICATION_CREDENTIALS_JSON inválido: ${(e2 as Error).message}. ` +
+          `Cole o JSON inteiro em uma única linha (use "Minify" em um editor JSON).`
+        );
+      }
     }
     return new BetaAnalyticsDataClient({ credentials });
   }
@@ -21,8 +29,7 @@ function getClient() {
     return new BetaAnalyticsDataClient({ keyFilename: keyFile });
   }
   throw new Error(
-    "Defina GOOGLE_APPLICATION_CREDENTIALS (caminho do arquivo) para dev local " +
-    "ou GOOGLE_APPLICATION_CREDENTIALS_JSON (JSON inline) para Vercel."
+    "Defina GOOGLE_APPLICATION_CREDENTIALS_JSON (Vercel) ou GOOGLE_APPLICATION_CREDENTIALS (local)."
   );
 }
 

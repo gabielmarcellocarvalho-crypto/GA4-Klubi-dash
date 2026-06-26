@@ -220,6 +220,7 @@ export default function Dashboard() {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [customStart, setCustomStart] = useState("");
   const [customEnd,   setCustomEnd]   = useState("");
+  const [apiError, setApiError]       = useState<string | null>(null);
 
   // Single source of truth for what to fetch — changing this object triggers the load
   type FP = { days: number; start: string; end: string };
@@ -244,10 +245,20 @@ export default function Dashboard() {
       : `/api/ga4/overview?days=${d}`;
     let cancelled = false;
     setSpinning(true);
-    fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15000) })
-      .then(r => r.ok ? r.json() : null)
-      .then(json => { if (!cancelled) setData(json ?? getMock(d)); })
-      .catch(() => { if (!cancelled) setData(getMock(d)); })
+    setApiError(null);
+    fetch(url, { cache: "no-store", signal: AbortSignal.timeout(25000) })
+      .then(async r => {
+        if (r.ok) return r.json();
+        const body = await r.json().catch(() => ({}));
+        throw new Error(body.detail ?? body.error ?? `HTTP ${r.status}`);
+      })
+      .then(json => { if (!cancelled) { setData(json); setApiError(null); } })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setApiError(err?.message ?? String(err));
+          setData(prev => prev ?? getMock(d));
+        }
+      })
       .finally(() => { if (!cancelled) setSpinning(false); });
     return () => { cancelled = true; };
   }, [fp]);
@@ -607,6 +618,18 @@ export default function Dashboard() {
               <div style={{ width:36, height:36, border:"2.5px solid rgba(253,186,69,0.15)", borderTopColor:"#FDBA45", borderRadius:"50%", animation:"spin 0.9s linear infinite" }}/>
               <span style={{ fontSize:12, color:"#555", letterSpacing:0.5 }}>Carregando dados...</span>
             </div>
+          </div>
+        )}
+
+        {/* Error / demo-data banner */}
+        {apiError && (
+          <div style={{ background:"rgba(253,186,69,0.06)", borderBottom:"1px solid rgba(253,186,69,0.14)", padding:"7px 26px", display:"flex", alignItems:"center", gap:9, flexShrink:0 }}>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#FDBA45" strokeWidth="2" style={{ flexShrink:0 }}>
+              <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+              <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+            </svg>
+            <span style={{ fontSize:11, color:"#FDBA45" }}>Dados de demonstração · Erro GA4:</span>
+            <span style={{ fontSize:11, color:"#FF8A65", fontFamily:"ui-monospace,monospace", flex:1, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{apiError}</span>
           </div>
         )}
 
