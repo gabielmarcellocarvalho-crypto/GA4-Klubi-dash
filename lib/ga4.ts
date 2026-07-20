@@ -373,21 +373,22 @@ export async function getCampaigns(days: number, cr?: CR) {
 // ── Events ────────────────────────────────────────────────────────────────
 const ALLOWED_EVENTS = ["page_view", "scroll", "start_simulation", "complete_simulation", "purchase"];
 
-// scroll % breakdown relies on a custom event-scoped dimension (percent_scrolled)
-// registered in GA4 admin — degrade gracefully if it isn't available
+// scroll % breakdown uses GA4's built-in "percentScrolled" dimension, auto-populated
+// by Enhanced Measurement (not a registered custom dimension) — degrade gracefully
+// if it's unavailable for any reason
 async function getScrollDetail(days: number, cr?: CR, campaign?: string) {
   try {
     const ga = getClient();
     const [res] = await ga.runReport({
       property: `properties/${propertyId}`,
       dateRanges: [dateRange(days, cr)],
-      dimensions: [{ name: "customEvent:percent_scrolled" }],
+      dimensions: [{ name: "percentScrolled" }],
       metrics:    [{ name: "eventCount" }, { name: "totalUsers" }],
       dimensionFilter: mergeFilters(
         { filter: { fieldName: "eventName", stringFilter: { value: "scroll", matchType: "EXACT" } } },
         campaignFilter(campaign)
       ),
-      orderBys: [{ dimension: { dimensionName: "customEvent:percent_scrolled" }, desc: false }],
+      orderBys: [{ dimension: { dimensionName: "percentScrolled" }, desc: false }],
       limit: 10,
     });
 
