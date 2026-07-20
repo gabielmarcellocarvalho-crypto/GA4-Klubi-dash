@@ -43,6 +43,25 @@ function dateRange(days: number, cr?: CR): CR {
   return { startDate: fmt(start), endDate: fmt(end) };
 }
 
+type Filter = any;
+
+function campaignFilter(campaign?: string): Filter | undefined {
+  if (!campaign) return undefined;
+  return {
+    filter: {
+      fieldName: "sessionCampaignName",
+      stringFilter: { value: campaign, matchType: "EXACT" },
+    },
+  };
+}
+
+function mergeFilters(...filters: (Filter | undefined)[]): Filter | undefined {
+  const list = filters.filter(Boolean);
+  if (list.length === 0) return undefined;
+  if (list.length === 1) return list[0];
+  return { andGroup: { expressions: list } };
+}
+
 function prevDateRange(days: number, cr?: CR): CR {
   const fmtUTC = (ms: number) => new Date(ms).toISOString().split("T")[0];
   if (cr) {
@@ -61,7 +80,7 @@ function prevDateRange(days: number, cr?: CR): CR {
 }
 
 // ── KPI overview ──────────────────────────────────────────────────────────
-export async function getKPIs(days: number, cr?: CR) {
+export async function getKPIs(days: number, cr?: CR, campaign?: string) {
   const ga = getClient();
   const range = dateRange(days, cr);
   const prev  = prevDateRange(days, cr);
@@ -76,6 +95,7 @@ export async function getKPIs(days: number, cr?: CR) {
       { name: "engagementRate"        },
       { name: "averageSessionDuration"},
     ],
+    dimensionFilter: campaignFilter(campaign),
   });
 
   const cur = res.rows?.[0]?.metricValues ?? [];
@@ -97,7 +117,7 @@ export async function getKPIs(days: number, cr?: CR) {
 }
 
 // ── Timeline (daily users) ────────────────────────────────────────────────
-export async function getTimeline(days: number, cr?: CR) {
+export async function getTimeline(days: number, cr?: CR, campaign?: string) {
   const ga       = getClient();
   const curRange = dateRange(days, cr);
   const prvRange = prevDateRange(days, cr);
@@ -109,6 +129,7 @@ export async function getTimeline(days: number, cr?: CR) {
       dateRanges: [curRange],
       dimensions: [{ name: "date" }],
       metrics:    [{ name: "totalUsers" }],
+      dimensionFilter: campaignFilter(campaign),
       orderBys:   [{ dimension: { dimensionName: "date" }, desc: false }],
     }),
     ga.runReport({
@@ -116,6 +137,7 @@ export async function getTimeline(days: number, cr?: CR) {
       dateRanges: [prvRange],
       dimensions: [{ name: "date" }],
       metrics:    [{ name: "totalUsers" }],
+      dimensionFilter: campaignFilter(campaign),
       orderBys:   [{ dimension: { dimensionName: "date" }, desc: false }],
     }),
   ]);
@@ -141,19 +163,22 @@ export async function getTimeline(days: number, cr?: CR) {
 }
 
 // ── Product breakdown (replaces funnel) ──────────────────────────────────
-export async function getProductBreakdown(days: number, cr?: CR) {
+export async function getProductBreakdown(days: number, cr?: CR, campaign?: string) {
   const ga = getClient();
   const [res] = await ga.runReport({
     property: `properties/${propertyId}`,
     dateRanges: [dateRange(days, cr)],
     dimensions: [{ name: "pagePath" }],
     metrics:    [{ name: "sessions" }, { name: "totalUsers" }],
-    dimensionFilter: {
-      filter: {
-        fieldName: "pagePath",
-        stringFilter: { value: "/consorcio/", matchType: "CONTAINS" },
+    dimensionFilter: mergeFilters(
+      {
+        filter: {
+          fieldName: "pagePath",
+          stringFilter: { value: "/consorcio/", matchType: "CONTAINS" },
+        },
       },
-    },
+      campaignFilter(campaign)
+    ),
     orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
     limit: 20,
   });
@@ -191,13 +216,14 @@ export async function getProductBreakdown(days: number, cr?: CR) {
 }
 
 // ── Channels ──────────────────────────────────────────────────────────────
-export async function getChannels(days: number, cr?: CR) {
+export async function getChannels(days: number, cr?: CR, campaign?: string) {
   const ga = getClient();
   const [res] = await ga.runReport({
     property: `properties/${propertyId}`,
     dateRanges: [dateRange(days, cr)],
     dimensions: [{ name: "sessionDefaultChannelGroup" }],
     metrics:    [{ name: "totalUsers" }, { name: "sessions" }],
+    dimensionFilter: campaignFilter(campaign),
     orderBys:   [{ metric: { metricName: "totalUsers" }, desc: true }],
     limit: 8,
   });
@@ -231,13 +257,14 @@ export async function getChannels(days: number, cr?: CR) {
 }
 
 // ── Devices ───────────────────────────────────────────────────────────────
-export async function getDevices(days: number, cr?: CR) {
+export async function getDevices(days: number, cr?: CR, campaign?: string) {
   const ga = getClient();
   const [res] = await ga.runReport({
     property: `properties/${propertyId}`,
     dateRanges: [dateRange(days, cr)],
     dimensions: [{ name: "deviceCategory" }],
     metrics:    [{ name: "totalUsers" }],
+    dimensionFilter: campaignFilter(campaign),
     orderBys:   [{ metric: { metricName: "totalUsers" }, desc: true }],
   });
 
@@ -259,7 +286,7 @@ export async function getDevices(days: number, cr?: CR) {
 }
 
 // ── Pages ─────────────────────────────────────────────────────────────────
-export async function getPages(days: number, cr?: CR) {
+export async function getPages(days: number, cr?: CR, campaign?: string) {
   const ga = getClient();
   const [res] = await ga.runReport({
     property: `properties/${propertyId}`,
@@ -271,6 +298,7 @@ export async function getPages(days: number, cr?: CR) {
       { name: "engagementRate"         },
       { name: "averageSessionDuration" },
     ],
+    dimensionFilter: campaignFilter(campaign),
     orderBys: [{ metric: { metricName: "totalUsers" }, desc: true }],
     limit: 8,
   });
@@ -288,21 +316,24 @@ export async function getPages(days: number, cr?: CR) {
 }
 
 // ── Cities ────────────────────────────────────────────────────────────────
-export async function getCities(days: number, cr?: CR) {
+export async function getCities(days: number, cr?: CR, campaign?: string) {
   const ga = getClient();
   const [res] = await ga.runReport({
     property: `properties/${propertyId}`,
     dateRanges: [dateRange(days, cr)],
     dimensions: [{ name: "city" }],
     metrics:    [{ name: "totalUsers" }],
-    dimensionFilter: {
-      notExpression: {
-        filter: {
-          fieldName: "city",
-          stringFilter: { value: "(not set)" },
+    dimensionFilter: mergeFilters(
+      {
+        notExpression: {
+          filter: {
+            fieldName: "city",
+            stringFilter: { value: "(not set)" },
+          },
         },
       },
-    },
+      campaignFilter(campaign)
+    ),
     orderBys: [{ metric: { metricName: "totalUsers" }, desc: true }],
     limit: 5,
   });
@@ -313,27 +344,101 @@ export async function getCities(days: number, cr?: CR) {
   })) ?? [];
 }
 
+// ── Campaigns (for the campaign filter dropdown) ─────────────────────────
+export async function getCampaigns(days: number, cr?: CR) {
+  const ga = getClient();
+  const [res] = await ga.runReport({
+    property: `properties/${propertyId}`,
+    dateRanges: [dateRange(days, cr)],
+    dimensions: [{ name: "sessionCampaignName" }],
+    metrics:    [{ name: "totalUsers" }],
+    dimensionFilter: {
+      notExpression: {
+        filter: {
+          fieldName: "sessionCampaignName",
+          stringFilter: { value: "(not set)" },
+        },
+      },
+    },
+    orderBys: [{ metric: { metricName: "totalUsers" }, desc: true }],
+    limit: 25,
+  });
+
+  return res.rows?.map((row) => ({
+    name:  row.dimensionValues?.[0]?.value ?? "",
+    users: parseInt(row.metricValues?.[0]?.value ?? "0"),
+  })) ?? [];
+}
+
 // ── Events ────────────────────────────────────────────────────────────────
-export async function getEvents(days: number, cr?: CR) {
+const ALLOWED_EVENTS = ["page_view", "scroll", "start_simulation", "complete_simulation", "purchase"];
+
+// scroll % breakdown relies on a custom event-scoped dimension (percent_scrolled)
+// registered in GA4 admin — degrade gracefully if it isn't available
+async function getScrollDetail(days: number, cr?: CR, campaign?: string) {
+  try {
+    const ga = getClient();
+    const [res] = await ga.runReport({
+      property: `properties/${propertyId}`,
+      dateRanges: [dateRange(days, cr)],
+      dimensions: [{ name: "customEvent:percent_scrolled" }],
+      metrics:    [{ name: "eventCount" }, { name: "totalUsers" }],
+      dimensionFilter: mergeFilters(
+        { filter: { fieldName: "eventName", stringFilter: { value: "scroll", matchType: "EXACT" } } },
+        campaignFilter(campaign)
+      ),
+      orderBys: [{ dimension: { dimensionName: "customEvent:percent_scrolled" }, desc: false }],
+      limit: 10,
+    });
+
+    return res.rows?.map((row) => ({
+      pct:   row.dimensionValues?.[0]?.value ?? "",
+      count: parseInt(row.metricValues?.[0]?.value ?? "0"),
+      users: parseInt(row.metricValues?.[1]?.value ?? "0"),
+    })).filter(r => r.pct) ?? [];
+  } catch (err: any) {
+    console.error("[GA4] scroll % detail unavailable:", err?.message ?? err);
+    return [];
+  }
+}
+
+export async function getEvents(days: number, cr?: CR, campaign?: string) {
   const ga = getClient();
   const [res] = await ga.runReport({
     property: `properties/${propertyId}`,
     dateRanges: [dateRange(days, cr)],
     dimensions: [{ name: "eventName"  }],
     metrics:    [{ name: "eventCount" }, { name: "totalUsers" }],
+    dimensionFilter: mergeFilters(
+      { filter: { fieldName: "eventName", inListFilter: { values: ALLOWED_EVENTS } } },
+      campaignFilter(campaign)
+    ),
     orderBys:   [{ metric: { metricName: "eventCount" }, desc: true }],
-    limit: 8,
+    limit: ALLOWED_EVENTS.length,
   });
 
-  return res.rows?.map((row) => ({
-    name:  row.dimensionValues?.[0]?.value ?? "",
-    count: parseInt(row.metricValues?.[0]?.value ?? "0"),
-    users: parseInt(row.metricValues?.[1]?.value ?? "0"),
-  })) ?? [];
+  const byName = new Map(
+    (res.rows ?? []).map((row) => [
+      row.dimensionValues?.[0]?.value ?? "",
+      {
+        count: parseInt(row.metricValues?.[0]?.value ?? "0"),
+        users: parseInt(row.metricValues?.[1]?.value ?? "0"),
+      },
+    ])
+  );
+
+  const scrollDetail = await getScrollDetail(days, cr, campaign);
+
+  return ALLOWED_EVENTS.map((name) => ({
+    name,
+    count:  byName.get(name)?.count ?? 0,
+    users:  byName.get(name)?.users ?? 0,
+    ...(name === "scroll" && scrollDetail.length > 0 ? { detail: scrollDetail } : {}),
+  }));
 }
 
 // ── Full overview (all in parallel) ──────────────────────────────────────
-export async function getOverview(days: number, cr?: CR) {
+export async function getOverview(days: number, cr?: CR, campaign?: string) {
   // Parse ISO date strings as UTC to avoid local-timezone off-by-one
   const fmtISO = (iso: string) => {
     const [y, m, d] = iso.split("-");
@@ -343,16 +448,17 @@ export async function getOverview(days: number, cr?: CR) {
   const startDisplay = fmtISO(range.startDate);
   const endDisplay   = fmtISO(range.endDate);
 
-  const [kpis, timeline, products, channels, devices, pages, cities, events] =
+  const [kpis, timeline, products, channels, devices, pages, cities, events, campaigns] =
     await Promise.all([
-      getKPIs(days, cr),
-      getTimeline(days, cr),
-      getProductBreakdown(days, cr),
-      getChannels(days, cr),
-      getDevices(days, cr),
-      getPages(days, cr),
-      getCities(days, cr),
-      getEvents(days, cr),
+      getKPIs(days, cr, campaign),
+      getTimeline(days, cr, campaign),
+      getProductBreakdown(days, cr, campaign),
+      getChannels(days, cr, campaign),
+      getDevices(days, cr, campaign),
+      getPages(days, cr, campaign),
+      getCities(days, cr, campaign),
+      getEvents(days, cr, campaign),
+      getCampaigns(days, cr), // unfiltered — always lists all campaigns for the dropdown
     ]);
 
   // Calculate paid traffic from channels data
@@ -381,5 +487,6 @@ export async function getOverview(days: number, cr?: CR) {
     pages,
     cities,
     events,
+    campaigns,
   };
 }

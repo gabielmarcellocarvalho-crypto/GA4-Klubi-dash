@@ -22,7 +22,8 @@ interface DashboardData {
   devices:  { labels: string[]; values: number[]; users: number[] };
   pages:    { path: string; users: number; sessions: number; engagement: string; avgTime: string }[];
   cities:   { name: string; users: number }[];
-  events:   { name: string; count: number; users: number }[];
+  events:   { name: string; count: number; users: number; detail?: { pct: string; count: number; users: number }[] }[];
+  campaigns: { name: string; users: number }[];
 }
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
@@ -51,10 +52,11 @@ function aggregateTimeline(
   return { labels: al, current: ac, previous: ap };
 }
 
-function exportCSV(data: DashboardData, days: number) {
+function exportCSV(data: DashboardData, days: number, campaign?: string) {
   const rows: string[][] = [
     ["Klubi - Dashboard GA4"],
     [`Período: ${data.period.start} — ${data.period.end}`, `Janela: ${days} dias`],
+    [`Campanha: ${campaign || "Todas"}`],
     [],
     ["INDICADORES PRINCIPAIS"],
     ["Métrica","Valor"],
@@ -142,11 +144,23 @@ function getMock(days: number): DashboardData {
       { name:"Salvador",       users:12000 },
     ],
     events: [
-      { name:"page_view",       count:759000, users:601000 },
-      { name:"session_start",   count:632000, users:601000 },
-      { name:"first_visit",     count:464000, users:464000 },
-      { name:"user_engagement", count:340000, users:180000 },
-      { name:"scroll",          count:35000,  users:28000  },
+      { name:"page_view",           count:177174, users:125470 },
+      { name:"scroll",              count:6334,   users:5512,
+        detail:[
+          { pct:"25", count:3400, users:3100 },
+          { pct:"50", count:1800, users:1650 },
+          { pct:"75", count:820,  users:760  },
+          { pct:"90", count:314,  users:290  },
+        ] },
+      { name:"start_simulation",    count:2140,   users:1980  },
+      { name:"complete_simulation", count:860,    users:810   },
+      { name:"purchase",            count:214,    users:210   },
+    ],
+    campaigns: [
+      { name:"(not set)",           users:31000 },
+      { name:"black-friday-2026",   users:18500 },
+      { name:"institucional-brand", users:9200  },
+      { name:"remarketing-geral",   users:5400  },
     ],
   };
 }
@@ -223,8 +237,8 @@ export default function Dashboard() {
   const [apiError, setApiError]       = useState<string | null>(null);
 
   // Single source of truth for what to fetch — changing this object triggers the load
-  type FP = { days: number; start: string; end: string };
-  const [fp, setFp] = useState<FP>({ days: 30, start: "", end: "" });
+  type FP = { days: number; start: string; end: string; campaign: string };
+  const [fp, setFp] = useState<FP>({ days: 30, start: "", end: "", campaign: "" });
 
   // Derived helpers for UI
   const days        = fp.days;
@@ -239,10 +253,11 @@ export default function Dashboard() {
 
   // ── Load data — fp is in deps so the closure is never stale ─────────────
   useEffect(() => {
-    const { days: d, start, end } = fp;
-    const url = start && end
+    const { days: d, start, end, campaign } = fp;
+    let url = start && end
       ? `/api/ga4/overview?days=${d}&startDate=${start}&endDate=${end}`
       : `/api/ga4/overview?days=${d}`;
+    if (campaign) url += `&campaign=${encodeURIComponent(campaign)}`;
     let cancelled = false;
     setSpinning(true);
     setApiError(null);
@@ -296,7 +311,7 @@ export default function Dashboard() {
       (Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86400000
     ));
     // New object reference guarantees the useEffect fires
-    setFp({ days: d, start: customStart, end: customEnd });
+    setFp(p => ({ ...p, days: d, start: customStart, end: customEnd }));
     setShowDatePicker(false);
   };
 
@@ -442,6 +457,26 @@ export default function Dashboard() {
           <div style={{ marginTop:18, padding:"0 4px" }}>
             <span style={{ fontSize:9.5, fontWeight:700, color:"#2A2A2A", letterSpacing:1.2, textTransform:"uppercase", display:"block", marginBottom:10 }}>Destaques</span>
 
+            {/* Filtro por campanha */}
+            <div style={{ marginBottom:10 }}>
+              <label style={{ fontSize:9.5, color:"#3A3A3A", fontWeight:600, letterSpacing:0.4, display:"block", marginBottom:5 }}>CAMPANHA</label>
+              <select
+                value={fp.campaign}
+                onChange={e => setFp(p => ({ ...p, campaign: e.target.value }))}
+                style={{
+                  width:"100%", boxSizing:"border-box", background:"#1A1A1A",
+                  border:`1px solid ${fp.campaign ? "rgba(253,186,69,0.35)" : "rgba(255,255,255,0.07)"}`,
+                  borderRadius:9, padding:"7px 10px", color: fp.campaign ? "#FDBA45" : "#888",
+                  fontSize:11.5, fontWeight:500, fontFamily:"Inter,sans-serif", outline:"none", cursor:"pointer",
+                }}
+              >
+                <option value="">Todas as campanhas</option>
+                {data.campaigns.map(c => (
+                  <option key={c.name} value={c.name}>{c.name} · {fmtN(c.users)}</option>
+                ))}
+              </select>
+            </div>
+
             {/* Top canal */}
             <Tip text="Canal com maior volume de tráfego no período selecionado">
               <div style={{ background:"#1A1A1A", border:"1px solid rgba(255,255,255,0.05)", borderRadius:10, padding:"10px 12px", marginBottom:6, width:"100%", textAlign:"left" }}>
@@ -521,7 +556,7 @@ export default function Dashboard() {
               {(["7","30","90"] as const).map((d) => (
                 <button
                   key={d}
-                  onClick={() => setFp({ days: Number(d), start: "", end: "" })}
+                  onClick={() => setFp(p => ({ ...p, days: Number(d), start: "", end: "" }))}
                   className="period-btn"
                   style={{ background:days===Number(d) ? "#FDBA45":"transparent", color:days===Number(d) ? "#121212":"#484848", fontWeight:days===Number(d) ? 600:400, padding:"5px 10px", borderRadius:7, border:"none", cursor:"pointer", fontSize:11, fontFamily:"Inter,sans-serif", transition:"all 110ms" }}
                 >
@@ -589,7 +624,7 @@ export default function Dashboard() {
 
             {/* CSV Export */}
             <button
-              onClick={() => exportCSV(data, days)}
+              onClick={() => exportCSV(data, days, fp.campaign)}
               className="hdr-btn"
               style={{ display:"flex", alignItems:"center", gap:6, padding:"7px 12px", background:"#1A1A1A", border:"1px solid rgba(255,255,255,0.07)", borderRadius:9, cursor:"pointer", color:"#888", fontSize:11, fontWeight:500, fontFamily:"Inter,sans-serif", transition:"all 110ms" }}
             >
@@ -884,11 +919,25 @@ export default function Dashboard() {
             </div>
             <div style={{ display:"flex", flexDirection:"column" }}>
               {data.events.map((e) => (
-                <div key={e.name} className="row-item" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr 1fr", gap:12, padding:"8px 10px", borderRadius:8, cursor:"default", transition:"background 100ms", alignItems:"center" }}>
-                  <span style={{ fontSize:11.5, fontWeight:500, color:"#888", fontFamily:"ui-monospace,monospace" }}>{e.name}</span>
-                  <span style={{ fontSize:12, fontWeight:600, color:"#fff", textAlign:"right" }}>{e.count.toLocaleString("pt-BR")}</span>
-                  <span style={{ fontSize:11.5, color:"#777", textAlign:"right" }}>{e.users.toLocaleString("pt-BR")}</span>
-                  <span style={{ fontSize:11.5, textAlign:"right", fontWeight:600, color:"#555" }}>{((e.count/totalEvts)*100).toFixed(1)}%</span>
+                <div key={e.name}>
+                  <div className="row-item" style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr 1fr", gap:12, padding:"8px 10px", borderRadius:8, cursor:"default", transition:"background 100ms", alignItems:"center" }}>
+                    <span style={{ fontSize:11.5, fontWeight:500, color:"#888", fontFamily:"ui-monospace,monospace" }}>{e.name}</span>
+                    <span style={{ fontSize:12, fontWeight:600, color:"#fff", textAlign:"right" }}>{e.count.toLocaleString("pt-BR")}</span>
+                    <span style={{ fontSize:11.5, color:"#777", textAlign:"right" }}>{e.users.toLocaleString("pt-BR")}</span>
+                    <span style={{ fontSize:11.5, textAlign:"right", fontWeight:600, color:"#555" }}>{((e.count/totalEvts)*100).toFixed(1)}%</span>
+                  </div>
+                  {e.detail && e.detail.length > 0 && (
+                    <div style={{ display:"flex", flexDirection:"column", margin:"0 10px 4px 26px" }}>
+                      {e.detail.map((d) => (
+                        <div key={d.pct} style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr 1fr", gap:12, padding:"4px 0" }}>
+                          <span style={{ fontSize:10.5, color:"#4A4A4A", fontFamily:"ui-monospace,monospace" }}>↳ {d.pct}% rolado</span>
+                          <span style={{ fontSize:11, color:"#666", textAlign:"right" }}>{d.count.toLocaleString("pt-BR")}</span>
+                          <span style={{ fontSize:11, color:"#555", textAlign:"right" }}>{d.users.toLocaleString("pt-BR")}</span>
+                          <span/>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
